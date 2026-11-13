@@ -1,0 +1,17 @@
+# Проверено на Windows 11 + RTX 4060 (sm89), Python 3.12.2, драйвер 610.88.
+# torch ставится с индекса CUDA 13.0:
+#   pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu130
+#   pip install -r requirements.txt
+# Пара torch 2.14 <-> triton-windows 3.8 взята из таблицы совместимости triton-windows.
+torch==2.14.1
+triton-windows==3.8.0.post29; sys_platform == "win32"
+triton>=3.8,<3.9; sys_platform == "linux"
+numpy==2.5.4
+transformers==5.23.0
+datasets==5.2.0
+accelerate==1.15.0
+safetensors==0.8.0
+pandas==3.1.1
+matplotlib==3.11.2
+tqdm==4.70.1
+pytest==9.2.0
