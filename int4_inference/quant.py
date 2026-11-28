@@ -34,3 +34,25 @@ def dequantize(packed, scale, in_features=None):
     """Restore FP32 weights. Pass the original width to discard padding for odd K."""
     codes = torch.stack((packed & 15, packed >> 4), dim=-1).flatten(1)
     return (codes[:, :in_features].float() - 8) * scale[:, None]
+
+
+def grouped_dequantize(weight, group_size=128, clip=False):
+    """Simulate symmetric group INT4 weights, returned in the input dtype."""
+    _check_weight(weight)
+    if group_size < 1:
+        raise ValueError("group_size must be positive")
+    n, k = weight.shape
+    groups = pad(weight.float(), (0, (-k) % group_size)).reshape(n, -1, group_size)
+    maximum = groups.abs().amax(dim=-1, keepdim=True)
+    best, best_error = None, None
+    for ratio in ((1.0, 0.95, 0.9, 0.85, 0.8) if clip else (1.0,)):
+        scale = maximum * (ratio / 7)
+        scale = torch.where(scale > 0, scale, 1.0)
+        restored = torch.floor(groups / scale + 0.5).clamp(-8, 7) * scale
+        error = (restored - groups).square().mean(dim=-1, keepdim=True)
+        if best is None:
+            best, best_error = restored, error
+        else:
+            better = error < best_error
+            best, best_error = torch.where(better, restored, best), torch.minimum(error, best_error)
+    return best.reshape(n, -1)[:, :k].to(weight.dtype)

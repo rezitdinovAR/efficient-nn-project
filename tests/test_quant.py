@@ -2,6 +2,20 @@ import unittest
 
 import torch
 
+from int4_inference.quant import grouped_dequantize
+
+
+class GroupedQuantizationTest(unittest.TestCase):
+    def test_zero_tail_and_clipping(self):
+        weight = torch.tensor([[0, 0, 0, 0, 1, 2, 3, 10, 0]], dtype=torch.float16)
+        plain = grouped_dequantize(weight, 4)
+        clipped = grouped_dequantize(weight, 4, clip=True)
+        self.assertEqual(plain.shape, weight.shape)
+        self.assertEqual(plain[0, 0], 0)
+        self.assertEqual(plain[0, -1], 0)
+        self.assertLessEqual((clipped.float() - weight.float()).square().sum(),
+                             (plain.float() - weight.float()).square().sum())
+
 from int4_inference.quant import dequantize, quantize, quantize_reference
 
 
