@@ -40,6 +40,8 @@ python benchmark.py all --output results/h100-reproduction
 
 Use a fresh `--output` directory for each run. The [run guide](docs/RUN.md) covers H100, Colab, and the separate FP16 experiment on T4. [Colab notebook](notebooks/Colab.ipynb)
 
+Add `--groups` to evaluate groupwise INT4 weights through BF16 layers; start with `model --max-windows 2` before a full run. Preliminary results and the limitations of measurements on a shared H100 are documented in the [report](docs/REPORT.md).
+
 ## Repository materials
 
 - [Report and methodology](docs/REPORT.md) · [Raw H100 results](results/h100-bf16) · [Smoke run](results/smoke)
