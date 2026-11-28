@@ -2,7 +2,7 @@ import unittest
 
 import torch
 
-from w4.linear import Linear4bit, replace_llama_linears
+from int4_inference.linear import Linear4bit, replace_llama_linears
 
 
 @unittest.skipUnless(torch.cuda.is_available() and torch.version.cuda, "requires NVIDIA CUDA")

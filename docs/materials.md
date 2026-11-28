@@ -2,8 +2,8 @@
 
 ## С чего начать
 
-1. Разобрать симметричную квантизацию по строкам, масштаб и упаковку двух 4-битных значений в байт. [Лекция курса о квантизации](https://youtube.com/watch?v=TyJkig2uR3c) · [Эталон проекта](w4/quant.py)
-2. Проследить, как GEMM делится на блоки и где ядро распаковывает веса. [Туториал Triton](https://triton-lang.org/main/getting-started/tutorials/03-matrix-multiplication.html) · [Ядра проекта](w4/kernels.py)
+1. Разобрать симметричную квантизацию по строкам, масштаб и упаковку двух 4-битных значений в байт. [Лекция курса о квантизации](https://youtube.com/watch?v=TyJkig2uR3c) · [Эталон проекта](../int4_inference/quant.py)
+2. Проследить, как GEMM делится на блоки и где ядро распаковывает веса. [Туториал Triton](https://triton-lang.org/main/getting-started/tutorials/03-matrix-multiplication.html) · [Ядра проекта](../int4_inference/kernels.py)
 3. Сопоставить выигрыш по памяти с замерами скорости и перплексии. [Отчёт проекта](REPORT.md)
 
 ## Похожие проекты и дальнейшее чтение

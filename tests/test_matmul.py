@@ -2,8 +2,8 @@ import unittest
 
 import torch
 
-from w4.matmul import matmul
-from w4.quant import dequantize, quantize
+from int4_inference.matmul import matmul
+from int4_inference.quant import dequantize, quantize
 
 
 @unittest.skipUnless(torch.cuda.is_available() and torch.version.cuda, "requires NVIDIA CUDA")

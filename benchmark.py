@@ -9,10 +9,10 @@ from time import perf_counter
 import torch
 import triton
 
-from w4.evaluate import window_nll
-from w4.linear import replace_llama_linears
-from w4.matmul import matmul
-from w4.quant import dequantize, quantize
+from int4_inference.evaluate import window_nll
+from int4_inference.linear import replace_llama_linears
+from int4_inference.matmul import matmul
+from int4_inference.quant import dequantize, quantize
 
 
 MODEL = "unsloth/Llama-3.2-1B-Instruct"

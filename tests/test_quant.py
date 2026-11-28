@@ -2,7 +2,7 @@ import unittest
 
 import torch
 
-from w4.quant import dequantize, quantize, quantize_reference
+from int4_inference.quant import dequantize, quantize, quantize_reference
 
 
 class QuantizationTest(unittest.TestCase):

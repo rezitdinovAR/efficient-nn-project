@@ -1,9 +1,11 @@
 # План: Triton-ядра для W4A16-квантизации и инференса Llama-3.2-1B-Instruct
 
+Исследование и план до реализации. Дерево файлов ниже описывает первоначальный замысел. Актуальная структура приведена в [README](../README.md), результаты прогона на H100 в [отчёте](REPORT.md).
+
 Дата ресерча: 2026-11-13. Машина: Windows 11, RTX 4060 8 ГБ (Ada, sm89), Ryzen 7 9800X3D, 31 ГБ RAM.
 
 Обозначения в тексте:
-- **[проверено]** — запущено на этой машине в ходе ресерча (скрипт [scripts/check_env.py](scripts/check_env.py));
+- **[проверено]** — запущено на этой машине в ходе ресерча (скрипт [scripts/check_env.py](../scripts/check_env.py));
 - **[источник]** — взято из указанного материала, сам не воспроизводил;
 - **[решение]** — моя рекомендация, можно поменять.
 
@@ -32,7 +34,7 @@
 
 ## 1. Окружение (сделано)
 
-Установлено в `.venv`, версии зафиксированы в [requirements.txt](requirements.txt):
+Установлено в `.venv`, версии зафиксированы в [requirements.txt](../requirements.txt):
 
 ```
 torch 2.14.1+cu130, triton-windows 3.8.0.post29, transformers 5.23.0, datasets 5.2.0,
@@ -108,7 +110,7 @@ scripts/check_env.py       проверка окружения + прототи�
 
 ### 3.3. Устройство ядра
 
-Прототип: `quant_pack_kernel` в [scripts/check_env.py](scripts/check_env.py) — одна программа на строку, два прохода по K (сначала `absmax`, затем квантизация и упаковка).
+Прототип: `quant_pack_kernel` в [scripts/check_env.py](../scripts/check_env.py) — одна программа на строку, два прохода по K (сначала `absmax`, затем квантизация и упаковка).
 
 Шаги:
 1. Перенести прототип в `w4/quant_kernel.py`, добавить `constexpr`-флаги `SYMMETRIC` и `GROUP_SIZE`.
@@ -150,7 +152,7 @@ scripts/check_env.py       проверка окружения + прототи�
 
 Каркас — туториал Triton по matmul: блочный GEMM, `tl.dot` на тензорных ядрах, аккумулятор fp32, «swizzle»-порядок блоков через `GROUP_SIZE_M` для L2-кэша, `triton.autotune`. Внутри цикла по K добавляется распаковка.
 
-Прототип `matmul_w4_kernel` в [scripts/check_env.py](scripts/check_env.py) **[проверено]**:
+Прототип `matmul_w4_kernel` в [scripts/check_env.py](../scripts/check_env.py) **[проверено]**:
 
 ```
 p  = tl.load(q_ptrs)                       # (BLOCK_N, BLOCK_K/2) uint8, подряд по памяти
@@ -397,7 +399,7 @@ class Linear4bit(nn.Module):
 6. Этап 6: README.
 7. Этап 7 — если останется желание.
 
-Этапы 1–2 для режима A фактически начаты: прототипы в [scripts/check_env.py](scripts/check_env.py) корректны, их нужно разнести по модулям и покрыть тестами.
+Этапы 1–2 для режима A фактически начаты: прототипы в [scripts/check_env.py](../scripts/check_env.py) корректны, их нужно разнести по модулям и покрыть тестами.
 
 ## 12. Вопросы, по которым я выбрал вариант по умолчанию
 

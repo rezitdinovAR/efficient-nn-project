@@ -8,8 +8,8 @@ import triton
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from w4.matmul import matmul
-from w4.quant import dequantize, quantize, quantize_reference
+from int4_inference.matmul import matmul
+from int4_inference.quant import dequantize, quantize, quantize_reference
 
 
 def main():

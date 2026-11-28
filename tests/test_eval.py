@@ -2,7 +2,7 @@ import unittest
 
 import torch
 
-from w4.evaluate import window_nll
+from int4_inference.evaluate import window_nll
 
 
 class EvaluationTest(unittest.TestCase):
