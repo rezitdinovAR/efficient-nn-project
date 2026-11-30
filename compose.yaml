@@ -1,0 +1,22 @@
+services:
+  experiment:
+    platform: linux/amd64
+    image: ${W4A16_IMAGE:-w4a16:local}
+    build: .
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      - EXPERIMENT_GIT_COMMIT
+      - EXPERIMENT_GIT_DIRTY
+      - HF_TOKEN
+      - HF_HUB_OFFLINE
+      - HF_DATASETS_OFFLINE
+    volumes:
+      - ${RESULTS_DIR:-./results}:/app/results
+      - ${EXPERIMENT_CACHE:-./.cache/docker}:/cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GPU_ID:-0}"]
+              capabilities: [gpu]

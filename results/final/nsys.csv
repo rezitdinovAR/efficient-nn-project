@@ -1,0 +1,40 @@
+Generating SQLite file /tmp/w4a16-single-profile.QYVx8O/trace.sqlite from /tmp/w4a16-single-profile.QYVx8O/trace.nsys-rep
+Processing [/tmp/w4a16-single-profile.QYVx8O/trace.sqlite] with [/opt/nvidia/nsight-systems/2025.3.2/host-linux-x64/reports/cuda_gpu_kern_sum.py]...
+Time (%),Total Time (ns),Instances,Avg (ns),Med (ns),Min (ns),Max (ns),StdDev (ns),Name
+77.7,1894721,102,18575.7,18576.5,17824,20800,716.5,_gemm
+10.7,261472,51,5126.9,5120.0,4992,5312,58.4,nvjet_tst_24x64_64x16_4x2_v_bz_TNN
+10.0,243137,51,4767.4,4768.0,4736,5056,44.6,nvjet_tst_64x8_64x16_4x1_v_bz_TNT
+0.5,12128,3,4042.7,5024.0,1696,5408,2041.3,"void at::native::<unnamed>::distribution_elementwise_grid_stride_kernel<float, (int)4, void at::native::templates::cuda::normal_and_transform<c10::BFloat16, float, at::CUDAGeneratorImpl *, void at::native::templates::cuda::normal_kernel<at::CUDAGeneratorImpl *>(const at::TensorBase &, double, double, T1)::[lambda() (instance 1)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(float) (instance 1)]>(at::TensorIteratorBase &, T3, T4)::[lambda(curandStatePhilox4_32_10 *) (instance 2)], void at::native::<unnamed>::distribution_nullary_kernel<c10::BFloat16, float, float4, at::CUDAGeneratorImpl *, void at::native::templates::cuda::normal_and_transform<c10::BFloat16, float, at::CUDAGeneratorImpl *, void at::native::templates::cuda::normal_kernel<at::CUDAGeneratorImpl *>(const at::TensorBase &, double, double, T1)::[lambda() (instance 1)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(float) (instance 1)]>(at::TensorIteratorBase &, T3, T4)::[lambda(curandStatePhilox4_32_10 *) (instance 2)], void at::native::templates::cuda::normal_kernel<at::CUDAGeneratorImpl *>(const at::TensorBase &, double, double, T1)::[lambda() (instance 1)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(float) (instance 1)]>(at::TensorIteratorBase &, T4, const T5 &, T6)::[lambda(int, float) (instance 1)]>(long, at::PhiloxCudaState, T3, T4)"
+0.5,11552,1,11552.0,11552.0,11552,11552,0.0,_pack
+0.2,5888,1,5888.0,5888.0,5888,5888,0.0,"void at::native::reduce_kernel<(int)512, (int)1, at::native::ReduceOp<bool, at::native::func_wrapper_t<bool, at::native::and_kernel_cuda(at::TensorIterator &)::[lambda() (instance 1)]::operator ()() const::[lambda() (instance 12)]::operator ()() const::[lambda(bool, bool) (instance 1)]>, unsigned int, bool, (int)4, (int)4>>(T3)"
+0.1,2240,1,2240.0,2240.0,2240,2240,0.0,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::BinaryFunctor<bool, bool, bool, at::native::binary_internal::MulFunctor<bool>>, std::array<char *, (unsigned long)3>, (bool)0>(int, T2, T3)"
+0.1,2208,1,2208.0,2208.0,2208,2208,0.0,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::AUnaryFunctor<c10::BFloat16, c10::BFloat16, bool, at::native::<unnamed>::CompareEqFunctor<c10::BFloat16>>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)"
+0.1,2144,1,2144.0,2144.0,2144,2144,0.0,"void at::native::vectorized_elementwise_kernel<(int)8, at::native::AbsFunctor<c10::BFloat16>, std::array<char *, (unsigned long)2>, (bool)0>(int, T2, T3)"
+0.1,1952,1,1952.0,1952.0,1952,1952,0.0,"void at::native::vectorized_elementwise_kernel<(int)4, at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, bool, at::native::<unnamed>::CompareEqFunctor<c10::BFloat16>>, std::array<char *, (unsigned long)3>, (bool)0>(int, T2, T3)"
+
+Processing [/tmp/w4a16-single-profile.QYVx8O/trace.sqlite] with [/opt/nvidia/nsight-systems/2025.3.2/host-linux-x64/reports/cuda_api_sum.py]...
+Time (%),Total Time (ns),Num Calls,Avg (ns),Med (ns),Min (ns),Max (ns),StdDev (ns),Name
+61.6,70961629,8,8870203.6,4736989.5,10953,28044859,10802596.9,cudaLaunchKernel
+30.5,35062945,12,2921912.1,3771521.5,58587,5830123,2117480.7,cuLibraryLoadData
+2.3,2594136,2,1297068.0,1297068.0,1286142,1307994,15451.7,cudaGetDeviceProperties_v12000
+1.8,2118222,1,2118222.0,2118222.0,2118222,2118222,0.0,cudaFree
+1.0,1187107,205,5790.8,4822.0,3946,38103,4063.1,cuLaunchKernelEx
+1.0,1184851,1,1184851.0,1184851.0,1184851,1184851,0.0,cudaHostAlloc
+0.9,1033915,7,147702.1,167582.0,4305,256008,94293.6,cudaMalloc
+0.3,343983,3,114661.0,119235.0,96813,127935,16057.3,cuModuleLoadData
+0.2,220566,810,272.3,203.0,106,1025,157.7,cuGetProcAddress_v2
+0.2,219884,4,54971.0,46544.5,1022,125773,63794.2,cuKernelSetAttribute
+0.0,28390,204,139.2,126.0,93,800,67.0,cuKernelGetAttribute
+0.0,25381,2,12690.5,12690.5,11097,14284,2253.5,cudaDeviceSynchronize
+0.0,24419,1,24419.0,24419.0,24419,24419,0.0,cudaMemcpyAsync
+0.0,17854,6,2975.7,1312.5,439,11367,4233.6,cudaStreamGetCaptureInfo_v2_v11030
+0.0,17522,4,4380.5,3479.5,1700,8863,3201.6,cudaStreamIsCapturing_v10000
+0.0,14436,18,802.0,460.5,410,2721,744.2,cudaEventCreateWithFlags
+0.0,14027,18,779.3,587.5,571,3270,628.1,cudaOccupancyMaxActiveClusters_v11070
+0.0,12698,1,12698.0,12698.0,12698,12698,0.0,cudaMemsetAsync
+0.0,9796,1,9796.0,9796.0,9796,9796,0.0,cudaOccupancyAvailableDynamicSMemPerBlock_v10200
+0.0,8707,1,8707.0,8707.0,8707,8707,0.0,cudaStreamSynchronize
+0.0,8316,12,693.0,741.5,302,968,191.4,cuLibraryGetKernel
+0.0,5481,3,1827.0,1950.0,1123,2408,651.3,cuInit
+0.0,2038,2,1019.0,1019.0,634,1404,544.5,cudaGetDriverEntryPoint_v11030
+0.0,1739,3,579.7,164.0,155,1420,727.8,cuModuleGetLoadingMode

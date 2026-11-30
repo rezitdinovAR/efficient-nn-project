@@ -1,20 +1,19 @@
 import torch
 
+from .quant import check_packed
 
-def matmul(x, packed, scale):
-    if x.ndim != 2 or x.dtype not in (torch.bfloat16, torch.float16) or not x.shape[1]:
-        raise ValueError("Expected BF16 or FP16 activations [M, K] with K > 0")
-    if packed.ndim != 2 or not packed.shape[0] or packed.dtype != torch.uint8:
-        raise ValueError("Expected nonempty UINT8 packed weights")
-    n = packed.shape[0]
-    if packed.shape[1] != (x.shape[1] + 1) // 2:
-        raise ValueError("Packed weight width does not match activations")
-    if scale.shape != (n,) or scale.dtype != torch.float32:
-        raise ValueError("Expected one FP32 scale per output feature")
-    if not x.is_cuda or torch.version.cuda is None or x.device != packed.device or x.device != scale.device:
-        raise ValueError("Inputs must share one CUDA device")
+
+def matmul(x, packed, scales, group_size=None, *, pre_scale=False, tune=False):
+    """Fused CUDA W4A16 with FP32 accumulation and output in the activation dtype."""
+    if x.ndim != 2 or x.dtype not in (torch.bfloat16, torch.float16):
+        raise ValueError("Expected FP16 or BF16 activations [M, K]")
+    check_packed(packed, scales, x.shape[1], group_size)
+    if not x.is_cuda or torch.version.cuda is None or x.device != packed.device:
+        raise ValueError("Inputs must share one NVIDIA CUDA device")
+    if pre_scale and group_size is None:
+        raise ValueError("Pre-scale requires group-wise quantization")
     if not x.shape[0]:
-        return x.new_empty((0, n))
-    from .kernels import matmul_w4
+        return x.new_empty((0, packed.shape[0]))
+    from .kernels import gemm
 
-    return matmul_w4(x, packed, scale.contiguous())
+    return gemm(x, packed, scales.contiguous(), group_size, pre_scale, tune=tune)

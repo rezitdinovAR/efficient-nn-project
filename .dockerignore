@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!requirements-docker.txt
+!benchmark.py
+!int4_inference/
+!int4_inference/*.py
+!tests/
+!tests/*.py

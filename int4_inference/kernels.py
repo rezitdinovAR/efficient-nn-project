@@ -1,98 +1,126 @@
+"""Triton kernels, imported lazily by the CUDA entry points."""
 import torch
-import triton
+import triton as tr
 import triton.language as tl
+from triton.language.extra.cuda.libdevice import rint
 
 
-@triton.jit
-def quant_pack_kernel(w_ptr, q_ptr, scale_ptr, K, stride_wn, stride_qn, BLOCK_K: tl.constexpr):
+@tr.jit
+def _pack(w, packed, scales, K: tl.constexpr, S0: tl.constexpr, S1: tl.constexpr,
+          G: tl.constexpr, GROUPS: tl.constexpr, BLOCK: tl.constexpr, HALF: tl.constexpr):
+    row, group = tl.program_id(0), tl.program_id(1)
+    k = group * G + tl.arange(0, BLOCK)
+    values = tl.load(w + row * S0 + k * S1, (k < K) & (k < (group + 1) * G), 0).to(tl.float32)
+    maximum = tl.max(tl.abs(values), 0)
+    scale = tl.div_rn(maximum, 7.)
+    if HALF:
+        scale = tl.minimum(tl.maximum(scale, 5.960464477539063e-8), 65504.).to(tl.float16).to(tl.float32)
+    else:
+        scale = tl.maximum(scale, tl.full((), 1.401298464324817e-45, tl.float32))
+    scale = tl.where(maximum > 0, scale, 1.)
+    tl.store(scales + row * GROUPS + group, scale)
+    code = (tl.clamp(rint(tl.div_rn(values, scale)), -7., 7.) + 8).to(tl.int32)
+    lo, hi = tl.split(tl.reshape(code, (BLOCK // 2, 2)))
+    p = group * (G // 2) + tl.arange(0, BLOCK // 2)
+    tl.store(packed + row * tl.cdiv(K, 2) + p, lo | (hi << 4),
+             (p < tl.cdiv(K, 2)) & (p < group * (G // 2) + tl.cdiv(G, 2)))
+
+
+def pack(w, width, scale_dtype):
+    n, k = w.shape
+    groups = tr.cdiv(k, width)
+    packed = torch.empty((n, tr.cdiv(k, 2)), device=w.device, dtype=torch.uint8)
+    scales = torch.empty((n, groups), device=w.device, dtype=scale_dtype)
+    tile = max(2, tr.next_power_of_2(min(width, k)))
+    _pack[(n, groups)](w, packed, scales, k, *w.stride(), width, groups, tile, scale_dtype == torch.float16)
+    return packed, scales
+
+
+@tr.jit
+def _gemv(x, w, scales, y, K: tl.constexpr):
     n = tl.program_id(0)
-    w_row = w_ptr + n * stride_wn
-    q_row = q_ptr + n * stride_qn
-
-    amax = tl.zeros((BLOCK_K,), dtype=tl.float32)
-    for k0 in range(0, K, BLOCK_K):
-        offs = k0 + tl.arange(0, BLOCK_K)
-        w = tl.load(w_row + offs, mask=offs < K, other=0.0).to(tl.float32)
-        amax = tl.maximum(amax, tl.abs(w))
-    scale = tl.max(amax, axis=0) / 7.0
-    scale = tl.where(scale > 0, scale, 1.0)
-    tl.store(scale_ptr + n, scale)
-
-    for k0 in range(0, K, BLOCK_K):
-        offs_p = k0 // 2 + tl.arange(0, BLOCK_K // 2)
-        offs = offs_p[:, None] * 2 + tl.arange(0, 2)[None, :]
-        w = tl.load(w_row + offs, mask=offs < K, other=0.0).to(tl.float32)
-        q = tl.floor(w / scale + 0.5)
-        q = tl.minimum(tl.maximum(q, -8.0), 7.0) + 8.0
-        shift = tl.arange(0, 2)[None, :] * 4
-        packed = tl.sum(q.to(tl.int32) << shift, axis=1)
-        tl.store(q_row + offs_p, packed.to(tl.uint8), mask=offs_p < K // 2)
+    k = tl.arange(0, K // 2)
+    a0, a1 = tl.split(tl.reshape(tl.load(x + tl.arange(0, K)), (K // 2, 2)))
+    packed = tl.load(w + n * (K // 2) + k)
+    scale = tl.load(scales + n * (K // 64) + k // 32).to(tl.float32)
+    lo = (packed & 15).to(tl.float32) - 8
+    hi = (packed >> 4).to(tl.float32) - 8
+    partial = (a0.to(tl.float32) * lo + a1.to(tl.float32) * hi) * scale
+    tl.store(y + n, tl.sum(partial, 0))
 
 
-def quant_pack(w):
-    if w.shape[1] % 2:
-        w = torch.nn.functional.pad(w, (0, 1))
-    N, K = w.shape
-    q = torch.empty((N, K // 2), dtype=torch.uint8, device=w.device)
-    scale = torch.empty((N,), dtype=torch.float32, device=w.device)
-    quant_pack_kernel[(N,)](w, q, scale, K, w.stride(0), q.stride(0), BLOCK_K=1024)
-    return q, scale
+CONFIGS = [
+    tr.Config(dict(BM=16, BN=32, BK=32, ORDER=1), num_warps=4, num_stages=2),
+    tr.Config(dict(BM=16, BN=64, BK=64, ORDER=8), num_warps=4, num_stages=2),
+    tr.Config(dict(BM=32, BN=64, BK=64, ORDER=1), num_warps=4, num_stages=3),
+    tr.Config(dict(BM=64, BN=128, BK=64, ORDER=8), num_warps=4, num_stages=3),
+    tr.Config(dict(BM=32, BN=128, BK=128, ORDER=8), num_warps=8, num_stages=4),
+]
 
 
-@triton.jit
-def matmul_w4_kernel(
-    x_ptr, q_ptr, scale_ptr, y_ptr, M, N, K,
-    stride_xm, stride_xk, stride_qn, stride_qk, stride_ym, stride_yn,
-    BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr, BLOCK_K: tl.constexpr, GROUP_M: tl.constexpr,
-):
+@tr.jit
+def _gemm(x, w, s, y, M: tl.constexpr, N: tl.constexpr, K: tl.constexpr,
+          X0: tl.constexpr, X1: tl.constexpr, W0: tl.constexpr, W1: tl.constexpr,
+          G: tl.constexpr, MODE: tl.constexpr, PRE: tl.constexpr,
+          BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr, ORDER: tl.constexpr):
     pid = tl.program_id(0)
-    num_pid_m = tl.cdiv(M, BLOCK_M)
-    num_pid_n = tl.cdiv(N, BLOCK_N)
-    num_pid_in_group = GROUP_M * num_pid_n
-    group_id = pid // num_pid_in_group
-    first_pid_m = group_id * GROUP_M
-    group_size_m = min(num_pid_m - first_pid_m, GROUP_M)
-    pid_m = first_pid_m + ((pid % num_pid_in_group) % group_size_m)
-    pid_n = (pid % num_pid_in_group) // group_size_m
+    mt, nt = tl.cdiv(M, BM), tl.cdiv(N, BN)
+    start = pid // (ORDER * nt) * ORDER
+    count = tl.minimum(mt - start, ORDER)
+    index = pid % (ORDER * nt)
+    m = (start + index % count) * BM + tl.arange(0, BM)
+    n = index // count * BN + tl.arange(0, BN)
+    if G > 0 and MODE == 2:
+        STEP: tl.constexpr = G
+    else:
+        STEP: tl.constexpr = BK
+    k = tl.arange(0, STEP)
+    acc = tl.zeros((BM, BN), tl.float32)
+    for tile in range(tl.cdiv(K, STEP)):
+        kk = tile * STEP + k
+        a = tl.load(x + m[:, None] * X0 + kk[None, :] * X1,
+                    (m[:, None] < M) & (kk[None, :] < K), 0)
+        if MODE == 0:
+            b = tl.load(w + n[:, None] * W0 + kk[None, :] * W1,
+                        (n[:, None] < N) & (kk[None, :] < K), 0)
+        else:
+            kp = tile * (STEP // 2) + tl.arange(0, STEP // 2)
+            packed = tl.load(w + n[:, None] * W0 + kp[None, :] * W1,
+                             (n[:, None] < N) & (kp[None, :] < tl.cdiv(K, 2)), 0)
+            code = tl.reshape(tl.join(packed & 15, packed >> 4), (BN, STEP)).to(tl.int16) - 8
+            b = code.to(a.dtype)
+        if MODE == 2:
+            scale = tl.load(s + n * tl.cdiv(K, G) + tile, n < N, 0).to(tl.float32)
+            if PRE:
+                acc = tl.dot(a, tl.trans((code.to(tl.float32) * scale[:, None]).to(a.dtype)), acc)
+            else:
+                acc += tl.dot(a, tl.trans(b)) * scale[None, :]
+        else:
+            acc = tl.dot(a, tl.trans(b), acc)
+    if MODE == 1:
+        acc *= tl.load(s + n, n < N, 0).to(tl.float32)[None, :]
+    tl.store(y + m[:, None] * N + n[None, :], acc, (m[:, None] < M) & (n[None, :] < N))
 
-    offs_m = (pid_m * BLOCK_M + tl.arange(0, BLOCK_M)) % M
-    offs_n = (pid_n * BLOCK_N + tl.arange(0, BLOCK_N)) % N
-    offs_k = tl.arange(0, BLOCK_K)
-    offs_kp = tl.arange(0, BLOCK_K // 2)
-    x_ptrs = x_ptr + offs_m[:, None] * stride_xm + offs_k[None, :] * stride_xk
-    q_ptrs = q_ptr + offs_n[:, None] * stride_qn + offs_kp[None, :] * stride_qk
 
-    acc = tl.zeros((BLOCK_M, BLOCK_N), dtype=tl.float32)
-    for k in range(0, tl.cdiv(K, BLOCK_K)):
-        x = tl.load(x_ptrs, mask=offs_k[None, :] < K - k * BLOCK_K, other=0.0)
-        p = tl.load(q_ptrs, mask=offs_kp[None, :] < tl.cdiv(K, 2) - k * (BLOCK_K // 2), other=0)
-        w = tl.reshape(tl.join(p & 0xF, p >> 4), (BLOCK_N, BLOCK_K))
-        w = (w.to(tl.int16) - 8).to(x_ptr.dtype.element_ty)  # exact in bf16/fp16
-        acc = tl.dot(x, tl.trans(w), acc)
-        x_ptrs += BLOCK_K * stride_xk
-        q_ptrs += (BLOCK_K // 2) * stride_qk
-
-    scale = tl.load(scale_ptr + offs_n)
-    y = (acc * scale[None, :]).to(y_ptr.dtype.element_ty)
-
-    offs_ym = pid_m * BLOCK_M + tl.arange(0, BLOCK_M)
-    offs_yn = pid_n * BLOCK_N + tl.arange(0, BLOCK_N)
-    y_ptrs = y_ptr + offs_ym[:, None] * stride_ym + offs_yn[None, :] * stride_yn
-    tl.store(y_ptrs, y, mask=(offs_ym[:, None] < M) & (offs_yn[None, :] < N))
+_tuned_gemm = tr.autotune(configs=CONFIGS, key=["M", "N", "K", "G", "MODE", "PRE"],
+                          cache_results=True)(_gemm)
 
 
-def matmul_w4(x, packed, scale):
-    M, K = x.shape
-    N = packed.shape[0]
-    y = torch.empty((M, N), dtype=x.dtype, device=x.device)
-    major, _ = torch.cuda.get_device_capability(x.device)
-    block_m = 16 if M < 16 else 32 if major < 8 else 64
-    block_n = 64 if major < 8 else 128
-    stages = 2 if major < 8 else 3
-    grid = (triton.cdiv(M, block_m) * triton.cdiv(N, block_n),)
-    matmul_w4_kernel[grid](
-        x, packed, scale, y, M, N, K,
-        x.stride(0), x.stride(1), packed.stride(0), packed.stride(1), y.stride(0), y.stride(1),
-        BLOCK_M=block_m, BLOCK_N=block_n, BLOCK_K=64, GROUP_M=8, num_warps=4, num_stages=stages,
-    )
-    return y
+def gemm(x, w, scales=None, group_size=None, pre_scale=False, *, tune=False, config=None):
+    m, k = x.shape
+    n = w.shape[0]
+    result = x.new_empty((m, n))
+    if (m == 1 and group_size == 64 and not tune and not pre_scale and
+            k in (2048, 8192) and x.is_contiguous() and w.is_contiguous()):
+        _gemv[(n,)](x, w, scales, result, k, num_warps=4)
+        return result
+    mode = 0 if scales is None else 1 if group_size is None else 2
+    grid = lambda meta: (tr.cdiv(m, meta["BM"]) * tr.cdiv(n, meta["BN"]),)
+    args = (x, w, x if scales is None else scales, result, m, n, k, *x.stride(), *w.stride(),
+            group_size or 0, mode, pre_scale)
+    if tune:
+        _tuned_gemm[grid](*args)
+    else:
+        cfg = CONFIGS[config if config is not None else (1 if m <= 32 else 2)]
+        _gemm[grid](*args, **cfg.all_kwargs())
+    return result

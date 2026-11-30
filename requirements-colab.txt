@@ -1,4 +1,0 @@
-# Install the CUDA torch/Triton pair separately as described in README.md.
-transformers==4.51.3
-datasets==3.6.0
-accelerate==1.6.0

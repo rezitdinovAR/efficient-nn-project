@@ -1,51 +1,43 @@
 # INT4-инференс Llama-3.2-1B-Instruct на Triton
 
-**Русский** · [English](README.en.md)
+Курсовой проект ИТМО. FP16/BF16-веса → симметричная INT4-квантизация → упаковка по два кода в UINT8 → fused W4A16 GEMM → Linear4bit в 112 проекциях Llama. Активации, KV-кеш и общие веса embedding/LM head остаются в 16-битном формате.
 
-Курсовой проект ИТМО о квантизации весов [Llama-3.2-1B-Instruct](https://huggingface.co/unsloth/Llama-3.2-1B-Instruct) и инференсе на Triton. В режиме **W4A16** веса линейных слоёв хранятся в INT4, а активации остаются в BF16. На H100 такая схема сократила объём параметров и буферов модели на **59%**, при этом прямой проход по WikiText-2 стал почти втрое медленнее, а перплексия выросла с **13,16 до 37,34**.
+Доступны per-channel и группы 32, 64, 128 и 256. По умолчанию для модели используется G64 с масштабами FP32. Для чётной ширины packed-буфер занимает ровно четверть исходного. Масштабы учитываются отдельно.
 
-## Задание и реализация
+## Воспроизведение
 
-| Пункт задания | Что реализовано |
-|---|---|
-| 1. Квантизовать 2D-матрицу FP16 в INT4 и упаковать веса в 8- или 32-битный контейнер | Симметричная квантизация с одним масштабом FP32 на строку. Два веса INT4 занимают один `uint8`. При чётной ширине матрицы сам буфер весов уменьшается ровно в 4 раза. [Код квантизации](int4_inference/quant.py) |
-| 2. Реализовать умножение BF16-активаций на INT4-веса, `X @ W.T` | Triton-ядро распаковывает веса внутри умножения, накапливает результат в FP32 и применяет масштаб после суммирования. [Ядра Triton](int4_inference/kernels.py) |
-| 3. Сравнить W4A16 и BF16 на формах Llama при 128, 512 и 2048 токенах | Проверены 12 сочетаний: четыре формы весов проекций и три длины входа. Плотный бейзлайн использует `torch.nn.functional.linear`. [Замеры матричного умножения](results/h100-bf16/matmul.csv) |
-| 4. Встроить квантизованный линейный слой в Llama | `Linear4bit` заменяет 112 проекций внимания и MLP. Общие веса эмбеддингов и `lm_head` остаются в BF16. [Интеграция с моделью](int4_inference/linear.py) |
-| 5. Измерить скорость и перплексию на WikiText-2 | Обе версии оценены на одних и тех же 141 окне по 2048 токенов, всего 288 627 предсказаний следующего токена. [Результаты модели](results/h100-bf16/wikitext2.json) |
+Нужны Linux x86-64, NVIDIA Ampere или новее, совместимый драйвер, Docker Compose и NVIDIA Container Toolkit. Для сравнения скорости используйте свободную GPU.
 
-Реализация использует Triton. Отдельные CUDA-ядра были необязательной частью задания.
+```bash
+mkdir -p .cache/docker results
+export HOST_UID="$(id -u)" HOST_GID="$(id -g)"
+export EXPERIMENT_GIT_COMMIT="$(git rev-parse HEAD)"
+export EXPERIMENT_GIT_DIRTY="$(test -n "$(git status --porcelain)" && echo true || echo false)"
+docker compose build
+docker compose run --rm experiment python benchmark.py check
+docker compose run --rm experiment python -m unittest discover -s tests
+docker compose run --rm experiment python benchmark.py all --group-size 64 --compare-scales --output results/reproduction
+```
+
+Подкоманды `quant`, `matmul`, `model` и `ppl` запускают отдельные измерения. Для PPL можно передать `--group-sizes channel 64 128`. Для короткой проверки добавьте `--max-windows 2 --decode-tokens 4`. Каждый запуск требует нового каталога `--output`.
+
+`GPU_ID` выбирает GPU, `EXPERIMENT_CACHE` и `RESULTS_DIR` меняют каталоги хоста. Для первого запуска нужен доступ к Hugging Face. Для офлайн-запуска с точными ревизиями в кеше задайте `HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1`.
+
+## Код и результаты
+
+- [int4_inference/](int4_inference) — API, эталон PyTorch, ядра Triton и Linear4bit.
+- [benchmark.py](benchmark.py) — единый CLI квантизации, GEMM, prefill, decode и PPL.
+- [tests/](tests) — CPU-проверки формата и NLL, CUDA-проверки ядер, слоя и генерации.
+- [Отчёт](docs/REPORT.md) · [Итоговые данные](results/final).
 
 ## Результаты H100
 
-| Метрика всей модели | BF16 | W4A16 |
-|---|---:|---:|
-| Параметры и буферы, ГБ | 2,47 | 1,01 |
-| Пиковая выделенная память при оценке, ГБ | 3,23 | 1,77 |
-| Прямой проход по WikiText-2, тыс. токенов/с | 105,2 | 35,5 |
-| Перплексия на WikiText-2 | 13,16 | 37,34 |
+| Вариант | PPL | Модель, ГБ | Пик оценки, ГБ | Prefill, ток/с | Decode, ток/с |
+|---|---:|---:|---:|---:|---:|
+| BF16 | 13.157 | 2.472 | 3.229 | 41752 | 86.1 |
+| W4 per-channel | 37.895 | 1.014 | 1.769 | 28768 | 58.8 |
+| W4 G64 FP32 | 16.136 | 1.073 | 1.829 | 37207 | 91.4 |
+| W4 G128 FP32 | 17.014 | 1.042 | 1.798 | 38584 | 86.8 |
+| W4 G64 FP16 | 16.127 | 1.042 | 1.798 | 37163 | 98.1 |
 
-С учётом масштабов квантизованные матрицы стали меньше в **3,984–3,996 раза**. Задержка W4A16 была выше во всех 12 замерах матричного умножения. Отношение времени W4A16 к BF16 составило **3,22–11,15**. Пропускная способность в таблице измерена для прямого прохода по готовому тексту. Полное время оценки с расчётом loss приведено в [отчёте](docs/REPORT.md).
-
-## Как воспроизвести
-
-Выполните из корня репозитория на Linux с NVIDIA H100, CUDA-сборкой PyTorch и совместимым Triton.
-
-```bash
-python -m pip install -r requirements-colab.txt
-python -m scripts.check_env
-python -m unittest discover -s tests -v
-python benchmark.py all --output results/h100-reproduction
-```
-
-Укажите новый каталог `--output` для каждого повторного прогона. [Инструкция для H100, Colab и T4](docs/RUN.md) · [Ноутбук Colab](notebooks/Colab.ipynb)
-
-Для контроля качества групповой INT4-квантизации добавьте `--groups`; сначала используйте `model --max-windows 2`, затем выполните полный проход. Предварительные результаты и ограничения замеров на загруженной H100 описаны в [отчёте](docs/REPORT.md).
-
-## Материалы
-
-- [Отчёт с методикой и таблицами](docs/REPORT.md) · [Исходные результаты H100](results/h100-bf16) · [Проверочный прогон](results/smoke)
-- [План выступления для защиты](presentation/README.md)
-- [Исследование и первоначальный план](docs/PLAN.md) · [Материалы для изучения](docs/materials.md)
-
-Код инференса находится в [int4_inference/](int4_inference). Запуск экспериментов в [benchmark.py](benchmark.py), проверка GPU в [scripts/](scripts) и тесты в [tests/](tests).
+Полный WikiText-2 и autoregressive decode на одной разделяемой H100. Скорость в таблице измерена с prompt 512, batch 1. Подробности сравнения GEMM и ограничения в [отчёте](docs/REPORT.md).
