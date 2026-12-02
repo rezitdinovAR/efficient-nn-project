@@ -1,0 +1,12 @@
+test_uniform_logits_and_shift_count (test_eval.EvaluationTest.test_uniform_logits_and_shift_count) ... ok
+test_tail_and_zero_group (test_grouped.GroupedTest.test_tail_and_zero_group) ... ok
+test_tiny_llama_forward_and_shared_head (test_linear.LinearTest.test_tiny_llama_forward_and_shared_head) ... ok
+test_odd_dimensions_and_single_token (test_matmul.MatmulTest.test_odd_dimensions_and_single_token) ... ok
+test_zero_tail_and_clipping (test_quant.GroupedQuantizationTest.test_zero_tail_and_clipping) ... ok
+test_known_bytes_and_zero_row (test_quant.QuantizationTest.test_known_bytes_and_zero_row) ... ok
+test_triton_produces_known_bytes_and_quarter_payload (test_quant.QuantizationTest.test_triton_produces_known_bytes_and_quarter_payload) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 4.717s
+
+OK

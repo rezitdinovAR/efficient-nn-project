@@ -1,0 +1,14 @@
+{
+  "gpu": "NVIDIA H100",
+  "capability": [
+    9,
+    0
+  ],
+  "cuda": "13.0",
+  "torch": "2.13.0+cu130",
+  "triton": "3.7.1",
+  "dtype": "bf16",
+  "experiment": "all",
+  "repeats": 5,
+  "max_windows": null
+}

@@ -1,0 +1,4 @@
+# PyTorch and Triton are installed in the Dockerfile.
+transformers==4.51.3
+datasets==3.6.0
+accelerate==1.6.0
