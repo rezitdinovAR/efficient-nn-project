@@ -103,6 +103,7 @@ def measure(fn):
 
 def bench_matrices(args, dtype):
     from int4_inference.kernels import gemm
+    from int4_inference.kernels_v2 import gemm as gemm_v2
 
     rows, quant_rows = [], []
     scale_dtype = torch.float16 if args.scale_dtype == "fp16" else torch.float32
@@ -147,6 +148,12 @@ def bench_matrices(args, dtype):
             if args.group_size is not None:
                 methods.append(("w4_prescale", lambda: matmul(
                     x, packed, scales, args.group_size, pre_scale=True, tune=True), pre_ref))
+            if args.kernel == "v2":
+                methods += [("triton_16_v2", lambda: gemm_v2(x, w), original_ref),
+                            ("w4_v2", lambda: matmul(x, packed, scales, args.group_size, kernel="v2"), post_ref)]
+                if args.group_size is not None:
+                    methods.append(("w4_v2_prescale", lambda: matmul(
+                        x, packed, scales, args.group_size, pre_scale=True, kernel="v2"), pre_ref))
             baseline_ms = None
             for backend, fn, reference in methods:
                 err = errors(fn(), reference)
@@ -260,7 +267,7 @@ def bench_model(args, dtype, environment):
         count = 0
         if name != "baseline":
             tied = model.lm_head.weight.data_ptr()
-            count = quantize_model(model, group, scale_dtype=sd)
+            count = quantize_model(model, group, scale_dtype=sd, kernel=args.kernel, pre_scale=args.pre_scale)
             if count != 112 or len(model.model.layers) != 16:
                 raise RuntimeError(f"Unexpected Llama structure: {count} projections")
             if tied != model.lm_head.weight.data_ptr() or tied != model.model.embed_tokens.weight.data_ptr():
@@ -300,6 +307,8 @@ def main():
     parser.add_argument("experiment", choices=("check", "quant", "matmul", "model", "ppl", "all"))
     parser.add_argument("--dtype", choices=("bf16", "fp16"), default="bf16")
     parser.add_argument("--scale-dtype", choices=("fp32", "fp16"), default="fp32")
+    parser.add_argument("--kernel", choices=("v1", "v2"), default="v1")
+    parser.add_argument("--pre-scale", action="store_true", help="scale weights before the dot in the model")
     parser.add_argument("--compare-scales", action="store_true")
     parser.add_argument("--group-size", type=group_arg, default=64)
     parser.add_argument("--group-sizes", type=group_arg, nargs="+")
