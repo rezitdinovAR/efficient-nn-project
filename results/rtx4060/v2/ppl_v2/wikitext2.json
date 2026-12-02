@@ -1,0 +1,52 @@
+{
+  "model": "unsloth/Llama-3.2-1B-Instruct",
+  "dataset_revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+  "dataset_fingerprint": "a95156d517995599",
+  "input_ids_sha256": "bc5ccd976f85204f80e02bdcf165fdea20a8bc718219733c49c4b7ab45e9085c",
+  "sequence_length": 2048,
+  "stride": 2048,
+  "windows": 141,
+  "smoke": false,
+  "variants": {
+    "baseline": {
+      "group_size": null,
+      "scale_dtype": "torch.float32",
+      "replaced_linears": 0,
+      "model_bytes": 2471628928,
+      "packed_bytes": 0,
+      "scale_bytes": 0,
+      "original_weight_bytes": 0,
+      "quantized_total_bytes": 0,
+      "payload_compression_ratio": null,
+      "effective_compression_ratio": null,
+      "perplexity": 13.159259160120989,
+      "total_nll": 743828.0390625,
+      "scored_tokens": 288627,
+      "peak_allocated_bytes": 3203552768,
+      "peak_reserved_bytes": 3529506816,
+      "absolute_ppl_delta": 0.0,
+      "relative_ppl_delta": 0.0
+    },
+    "w4_64": {
+      "group_size": 64,
+      "scale_dtype": "torch.float32",
+      "replaced_linears": 112,
+      "model_bytes": 1072828544,
+      "packed_bytes": 486539264,
+      "scale_bytes": 60817408,
+      "original_weight_bytes": 1946157056,
+      "quantized_total_bytes": 547356672,
+      "payload_compression_ratio": 4.0,
+      "effective_compression_ratio": 3.5555555555555554,
+      "perplexity": 16.13586952022491,
+      "total_nll": 802684.5927734375,
+      "scored_tokens": 288627,
+      "peak_allocated_bytes": 1803703808,
+      "peak_reserved_bytes": 6079643648,
+      "absolute_ppl_delta": 2.9766103601039227,
+      "relative_ppl_delta": 0.22619893140523528
+    }
+  },
+  "model_revision": "5a8abab4a5d6f164389b1079fb721cfab8d7126c",
+  "tokenizer_revision": "5a8abab4a5d6f164389b1079fb721cfab8d7126c"
+}
