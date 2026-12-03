@@ -1,8 +1,8 @@
-"""Second kernel generation. kernels.py (v1) is kept unchanged for reproducible comparison.
+"""Second kernel generation for comparison with kernels.py (v1).
 
 Differences from v1:
 - M is a runtime argument and tuning is keyed by its power-of-two bucket, so the model can autotune;
-- bounds masks are compiled out when the shape divides the tile;
+- K-tail loads are unmasked when K divides evenly into tiles;
 - wider tile search space (v1 stops at 64x128 and 32x128);
 - the single-token GEMV covers every group size and per-channel scales.
 """
@@ -79,7 +79,7 @@ def _gemm(x, w, s, y, M, M_BUCKET: tl.constexpr, N: tl.constexpr, K: tl.constexp
                 b = tl.load(w + nn[:, None] * W0 + kk[None, :] * W1, kk[None, :] < K, 0)
             else:
                 packed = tl.load(w + nn[:, None] * W0 + kp[None, :] * W1,
-                                 kp[None, :] < tl.cdiv(K, 2), 0)
+                                 kp[None, :] < tl.cdiv(K, 2), 0x88)
         if MODE != 0:
             code = tl.reshape(tl.join(packed & 15, packed >> 4), (BN, STEP)).to(tl.int16) - 8
             b = code.to(a.dtype)

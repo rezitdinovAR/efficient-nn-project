@@ -85,8 +85,9 @@ def _gemm(x, w, s, y, M: tl.constexpr, N: tl.constexpr, K: tl.constexpr,
                         (n[:, None] < N) & (kk[None, :] < K), 0)
         else:
             kp = tile * (STEP // 2) + tl.arange(0, STEP // 2)
+            # Both nibbles of 0x88 decode to zero.
             packed = tl.load(w + n[:, None] * W0 + kp[None, :] * W1,
-                             (n[:, None] < N) & (kp[None, :] < tl.cdiv(K, 2)), 0)
+                             (n[:, None] < N) & (kp[None, :] < tl.cdiv(K, 2)), 0x88)
             code = tl.reshape(tl.join(packed & 15, packed >> 4), (BN, STEP)).to(tl.int16) - 8
             b = code.to(a.dtype)
         if MODE == 2:

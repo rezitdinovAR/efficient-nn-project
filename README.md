@@ -15,39 +15,37 @@ export EXPERIMENT_GIT_COMMIT="$(git rev-parse HEAD)"
 export EXPERIMENT_GIT_DIRTY="$(test -n "$(git status --porcelain)" && echo true || echo false)"
 docker compose build
 docker compose run --rm experiment python benchmark.py check
+docker compose run --rm experiment python benchmark.py check --kernel v2
 docker compose run --rm experiment python -m unittest discover -s tests
+```
+
+После успешных тестов запустите полный эксперимент с v1.
+
+```bash
 docker compose run --rm experiment python benchmark.py all --group-size 64 --compare-scales --output results/reproduction
 ```
 
-Подкоманды `quant`, `matmul`, `model` и `ppl` запускают отдельные измерения. Для PPL можно передать `--group-sizes channel 64 128`. Для короткой проверки добавьте `--max-windows 2 --decode-tokens 4`. Каждый запуск требует нового каталога `--output`.
+`quant` сравнивает упаковку Triton и PyTorch, `matmul` измеряет умножение матриц, `model` — генерацию, `ppl` — качество на WikiText-2. Для короткого прогона `all` добавьте `--tokens 1 128 --max-windows 2 --decode-tokens 4 --repeats 1`. Для каждого прогона укажите новый каталог `--output`.
 
 `GPU_ID` выбирает GPU, `EXPERIMENT_CACHE` и `RESULTS_DIR` меняют каталоги хоста. Для первого запуска нужен доступ к Hugging Face. Для офлайн-запуска с точными ревизиями в кеше задайте `HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1`.
 
 ## Сравнение ядер v1 и v2 на H100
 
-Ядра v1 ([kernels.py](int4_inference/kernels.py)) включены по умолчанию, v2 ([kernels_v2.py](int4_inference/kernels_v2.py)) выбираются флагом `--kernel v2`. Нужна свободная GPU. Если тесты не прошли, остальные команды не запускайте. Для повтора задайте новые каталоги `--output`. Замеры RTX 4060 лежат в [results/rtx4060](results/rtx4060).
+После сборки и тестов выполните на свободной H100 команды ниже. `model` и `ppl` используют ядро из `--kernel`. `matmul --kernel v2` пишет замеры обоих ядер в один CSV. Замеры RTX 4060 доступны в [results/rtx4060](results/rtx4060).
 
 ```bash
-# 1. Подготовить запуск
-mkdir -p .cache/docker results
-export HOST_UID="$(id -u)" HOST_GID="$(id -g)"
-export EXPERIMENT_GIT_COMMIT="$(git rev-parse HEAD)"
-export EXPERIMENT_GIT_DIRTY="$(test -n "$(git status --porcelain)" && echo true || echo false)"
-docker compose build
+for i in 1 2 3; do
+  for kernel in v1 v2; do
+    docker compose run --rm experiment python benchmark.py model \
+      --kernel "$kernel" --repeats 7 --group-size 64 \
+      --output "results/h100-comparison/model_${kernel}_$i"
+  done
+done
 
-# 2. Тесты
-docker compose run --rm experiment python -m unittest discover -s tests
-
-# 3. Скорость модели: старое и новое ядро по 3 раза
-for i in 1 2 3; do for k in v1 v2; do
-docker compose run --rm experiment python benchmark.py model --kernel $k --repeats 7 --group-sizes 64 --output results/h100-v2/model_${k}_$i
-done; done
-
-# 4. Умножение матриц: оба ядра сразу
-docker compose run --rm experiment python benchmark.py matmul --kernel v2 --output results/h100-v2/matmul
-
-# 5. Качество с новым ядром
-docker compose run --rm experiment python benchmark.py ppl --kernel v2 --group-sizes 64 --output results/h100-v2/ppl
+docker compose run --rm experiment python benchmark.py matmul \
+  --kernel v2 --output results/h100-comparison/matmul
+docker compose run --rm experiment python benchmark.py ppl \
+  --kernel v2 --group-size 64 --output results/h100-comparison/ppl
 ```
 
 ## Код и результаты
@@ -57,7 +55,7 @@ docker compose run --rm experiment python benchmark.py ppl --kernel v2 --group-s
 - [tests/](tests) — CPU-проверки формата и NLL, CUDA-проверки ядер, слоя и генерации.
 - [Отчёт](docs/REPORT.md) · [Итоговые данные](results/final).
 
-## Результаты H100
+## Результаты v1 на H100
 
 | Вариант | PPL | Модель, ГБ | Пик оценки, ГБ | Prefill, ток/с | Decode, ток/с |
 |---|---:|---:|---:|---:|---:|
@@ -67,4 +65,4 @@ docker compose run --rm experiment python benchmark.py ppl --kernel v2 --group-s
 | W4 G128 FP32 | 17.014 | 1.042 | 1.798 | 38584 | 86.8 |
 | W4 G64 FP16 | 16.127 | 1.042 | 1.798 | 37163 | 98.1 |
 
-Полный WikiText-2 и autoregressive decode на одной разделяемой H100. Скорость в таблице измерена с prompt 512, batch 1. Подробности сравнения GEMM и ограничения в [отчёте](docs/REPORT.md).
+Таблица взята из сохранённого прогона [results/final](results/final). Качество измерено на полном WikiText-2. Скорость измерена на разделяемой H100 с prompt 512, batch 1. Методика и результаты GEMM описаны в [отчёте](docs/REPORT.md).

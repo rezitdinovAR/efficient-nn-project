@@ -12,8 +12,6 @@ def matmul(x, packed, scales, group_size=None, *, pre_scale=False, tune=False, k
         raise ValueError("Inputs must share one NVIDIA CUDA device")
     if pre_scale and group_size is None:
         raise ValueError("Pre-scale requires group-wise quantization")
-    if not x.shape[0]:
-        return x.new_empty((0, packed.shape[0]))
     if kernel == "v1":
         from .kernels import gemm
     elif kernel == "v2":
@@ -21,4 +19,7 @@ def matmul(x, packed, scales, group_size=None, *, pre_scale=False, tune=False, k
     else:
         raise ValueError("kernel must be v1 or v2")
 
-    return gemm(x, packed, scales.contiguous(), group_size, pre_scale, tune=tune)
+    if not x.shape[0]:
+        return x.new_empty((0, packed.shape[0]))
+    with torch.cuda.device(x.device):
+        return gemm(x, packed, scales.contiguous(), group_size, pre_scale, tune=tune)

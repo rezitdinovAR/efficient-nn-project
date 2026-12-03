@@ -38,6 +38,26 @@ class MatmulTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             matmul(x, q, s.cpu(), 64)
 
+    def test_prescale_masks_packed_tail(self):
+        w = torch.full((1, 3), 65504, dtype=torch.float16, device="cuda")
+        x = w.new_tensor([[1, 0, 0]])
+        packed, scales = quantize(w, 32)
+        for kernel in ("v1", "v2"):
+            with self.subTest(kernel=kernel):
+                y = matmul(x, packed, scales, 32, pre_scale=True, kernel=kernel)
+                torch.testing.assert_close(y, w[:, :1], rtol=0, atol=0)
+
+    @unittest.skipUnless(torch.cuda.device_count() >= 2, "requires two CUDA devices")
+    def test_launch_uses_tensor_device(self):
+        with torch.cuda.device(0):
+            w = torch.ones((1, 32), dtype=torch.float16, device="cuda:1")
+            packed, scales = quantize(w, 32)
+            for kernel in ("v1", "v2"):
+                with self.subTest(kernel=kernel):
+                    y = matmul(w, packed, scales, 32, kernel=kernel)
+                    torch.testing.assert_close(y, w.new_full((1, 1), 32))
+            self.assertEqual(torch.cuda.current_device(), 0)
+
 
     def test_single_token_gemv(self):
         for dtype in (torch.bfloat16, torch.float16):

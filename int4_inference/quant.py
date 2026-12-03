@@ -45,7 +45,8 @@ def quantize(weight, group_size=None, *, scale_dtype=torch.float32):
         raise ValueError("Triton quantization requires NVIDIA CUDA")
     from .kernels import pack
 
-    return pack(weight, width, scale_dtype)
+    with torch.cuda.device(weight.device):
+        return pack(weight, width, scale_dtype)
 
 
 def check_packed(packed, scales, k, group_size):

@@ -120,6 +120,8 @@ def bench_matrices(args, dtype):
             gemm_error = errors(matmul(w[:1], p, s, args.group_size), gemm_reference)
             quant_rows.append(dict(n=n, k=k, group_size=args.group_size, scale_dtype=label,
                                    latency_ms=measure(lambda: quantize(w, args.group_size, scale_dtype=sd))[0],
+                                   torch_reference_ms=measure(lambda: quantize_reference(
+                                       w, args.group_size, scale_dtype=sd))[0],
                                    gemm_relative_l2_error=gemm_error["relative_l2_error"],
                                    **storage(w, p, s), **errors(rec, w.float())))
             del rec, p, s
@@ -157,7 +159,7 @@ def bench_matrices(args, dtype):
             baseline_ms = None
             for backend, fn, reference in methods:
                 err = errors(fn(), reference)
-                if err["relative_l2_error"] > .004:
+                if not err["relative_l2_error"] <= .004:
                     raise RuntimeError(f"{backend} {(m, n, k)} exceeds error tolerance: {err}")
                 ms, p20, p80 = measure(fn)
                 if baseline_ms is None:
@@ -211,9 +213,9 @@ def bench_inference(model, sample, args, variant):
             continue
         ids = sample[:length].unsqueeze(0).to("cuda")
         # Warm compilation and initialize CUDA before measuring end-to-end latency.
-        for steps in (2, args.decode_tokens):
+        for steps, repeats in ((2, 1), (args.decode_tokens, args.repeats)):
             times = []
-            for _ in range(1 if steps == 2 else args.repeats):
+            for _ in range(repeats):
                 torch.cuda.synchronize()
                 torch.cuda.reset_peak_memory_stats()
                 start = perf_counter()
@@ -316,7 +318,7 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("results/run"))
     parser.add_argument("--seq-len", type=int, default=2048)
     parser.add_argument("--max-windows", type=int)
-    parser.add_argument("--repeats", type=int, default=2)
+    parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--decode-tokens", type=int, default=128)
     parser.add_argument("--revision", default=MODEL_REVISION)
     parser.add_argument("--dataset-revision", default=DATASET_REVISION)
@@ -325,6 +327,8 @@ def main():
         parser.error("Invalid sequence lengths, token counts, or repetitions")
     if args.max_windows is not None and args.max_windows < 1:
         parser.error("max-windows must be positive")
+    if args.experiment in ("model", "all") and args.seq_len < 128:
+        parser.error("model and all require --seq-len of at least 128")
     if not torch.cuda.is_available() or torch.version.cuda is None:
         parser.error("An NVIDIA CUDA device and CUDA PyTorch are required")
     if torch.cuda.get_device_capability()[0] < 8:
@@ -335,11 +339,16 @@ def main():
     torch.manual_seed(0)
     torch.backends.cuda.matmul.allow_tf32 = False
     if args.experiment == "check":
-        test = torch.tensor([[-7, -2, 0, 7, 1]], dtype=dtype, device="cuda")
-        packed, scales = quantize(test, args.group_size)
-        for actual, expected in zip((packed, scales), quantize_reference(test, args.group_size)):
+        test = torch.tensor([[-3, -2, 0, 3, 1]], dtype=dtype, device="cuda")
+        scale_dtype = torch.float16 if args.scale_dtype == "fp16" else torch.float32
+        packed, scales = quantize(test, args.group_size, scale_dtype=scale_dtype)
+        reference = quantize_reference(test, args.group_size, scale_dtype=scale_dtype)
+        for actual, expected in zip((packed, scales), reference):
             torch.testing.assert_close(actual, expected)
-        expected = (test.float() @ dequantize(packed, scales, 5, args.group_size).T).to(dtype)
+        dense = dequantize(*reference, test.shape[1], args.group_size)
+        if args.pre_scale:
+            dense = dense.to(dtype).float()
+        expected = (test.float() @ dense.T).to(dtype)
         actual = matmul(test, packed, scales, args.group_size, kernel=args.kernel,
                         pre_scale=args.pre_scale)
         torch.testing.assert_close(actual, expected)
@@ -349,11 +358,16 @@ def main():
     import triton
 
     args.output.mkdir(parents=True, exist_ok=False)
-    git_status = command("git", "status", "--porcelain")
+    git_dirty_env = os.getenv("EXPERIMENT_GIT_DIRTY")
+    if git_dirty_env in ("true", "false"):
+        git_dirty = git_dirty_env == "true"
+    else:
+        git_status = command("git", "status", "--porcelain")
+        git_dirty = None if git_status is None else bool(git_status)
     free, total = torch.cuda.mem_get_info()
     environment = dict(timestamp=datetime.now(timezone.utc).isoformat(),
                        git_commit=os.getenv("EXPERIMENT_GIT_COMMIT") or command("git", "rev-parse", "HEAD"),
-                       git_dirty=os.getenv("EXPERIMENT_GIT_DIRTY") or (None if git_status is None else bool(git_status)),
+                       git_dirty=git_dirty,
                        gpu_name=torch.cuda.get_device_name(), gpu_compute_capability=torch.cuda.get_device_capability(),
                        gpu_total_memory=total, gpu_free_memory_at_start=free,
                        nvidia_driver_version=command("nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"),
