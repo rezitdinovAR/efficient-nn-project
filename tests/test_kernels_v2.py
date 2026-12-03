@@ -1,4 +1,6 @@
+import sys
 import unittest
+from unittest.mock import patch
 
 import torch
 
@@ -30,6 +32,29 @@ class KernelsV2Test(unittest.TestCase):
 
     def test_llama_width_and_gemv(self):
         self.check(130, 2048, (1, 2, 128))
+
+    def test_check_command_runs_selected_kernel(self):
+        import benchmark
+        from int4_inference import kernels, kernels_v2
+
+        for name, module in (("v1", kernels), ("v2", kernels_v2)):
+            with patch.object(module, "gemm", wraps=module.gemm) as spy:
+                with patch.object(sys, "argv", ["benchmark.py", "check", "--kernel", name]):
+                    benchmark.main()
+                self.assertEqual(spy.call_count, 1)
+
+    def test_layouts_are_tuned_separately(self):
+        from int4_inference import kernels_v2
+
+        w = torch.randn(48, 192, device="cuda", dtype=torch.bfloat16)
+        q, s = quantize(w, 64)
+        x = torch.randn(24, 192, device="cuda", dtype=torch.bfloat16)
+        before = len(kernels_v2._tuned.cache)
+        matmul(x, q, s, 64, kernel="v2")
+        matmul(x.T.contiguous().T, q, s, 64, kernel="v2")
+        self.assertGreaterEqual(len(kernels_v2._tuned.cache), before + 2)
+        for fields in kernels_v2._tuned.cache:
+            self.assertIn(str(kernels_v2._gpu_id(x.device)), map(str, fields))
 
     def test_unknown_kernel(self):
         x = torch.zeros(2, 64, device="cuda", dtype=torch.bfloat16)
