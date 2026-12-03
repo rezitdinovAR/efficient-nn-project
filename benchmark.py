@@ -340,8 +340,10 @@ def main():
         for actual, expected in zip((packed, scales), quantize_reference(test, args.group_size)):
             torch.testing.assert_close(actual, expected)
         expected = (test.float() @ dequantize(packed, scales, 5, args.group_size).T).to(dtype)
-        torch.testing.assert_close(matmul(test, packed, scales, args.group_size), expected)
-        print(f"Quantization and GEMM passed on {torch.cuda.get_device_name()}")
+        actual = matmul(test, packed, scales, args.group_size, kernel=args.kernel,
+                        pre_scale=args.pre_scale)
+        torch.testing.assert_close(actual, expected)
+        print(f"Quantization and GEMM {args.kernel} passed on {torch.cuda.get_device_name()}")
         return
     from importlib.metadata import version
     import triton

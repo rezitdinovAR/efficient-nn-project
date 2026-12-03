@@ -6,6 +6,10 @@ Differences from v1:
 - wider tile search space (v1 stops at 64x128 and 32x128);
 - the single-token GEMV covers every group size and per-channel scales.
 """
+from functools import lru_cache
+from zlib import crc32
+
+import torch
 import triton as tr
 import triton.language as tl
 
@@ -42,7 +46,7 @@ CONFIGS = [
 @tr.jit
 def _gemm(x, w, s, y, M, M_BUCKET: tl.constexpr, N: tl.constexpr, K: tl.constexpr,
           X0: tl.constexpr, X1: tl.constexpr, W0: tl.constexpr, W1: tl.constexpr,
-          G: tl.constexpr, MODE: tl.constexpr, PRE: tl.constexpr,
+          G: tl.constexpr, MODE: tl.constexpr, PRE: tl.constexpr, GPU: tl.constexpr,
           BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr, ORDER: tl.constexpr):
     pid = tl.program_id(0)
     mt, nt = tl.cdiv(M, BM), tl.cdiv(N, BN)
@@ -92,10 +96,16 @@ def _gemm(x, w, s, y, M, M_BUCKET: tl.constexpr, N: tl.constexpr, K: tl.constexp
     tl.store(y + m[:, None] * N + n[None, :], acc, (m[:, None] < M) & (n[None, :] < N))
 
 
-_tuned = tr.autotune(configs=CONFIGS, key=["M_BUCKET", "N", "K", "G", "MODE", "PRE"],
-                     cache_results=True)(_gemm)
+# Layout and GPU model are part of the key: Triton also reloads results from disk.
+_tuned = tr.autotune(configs=CONFIGS, key=["M_BUCKET", "N", "K", "X0", "X1", "W0", "W1",
+                                           "G", "MODE", "PRE", "GPU"], cache_results=True)(_gemm)
 # Best configs found by the search; skips the autotuner's per-call bookkeeping afterwards.
 _best = {}
+
+
+@lru_cache
+def _gpu_id(device):
+    return crc32(torch.cuda.get_device_name(device).encode()) & 0x7FFFFFFF
 
 
 def gemm(x, w, scales=None, group_size=None, pre_scale=False, **_):
@@ -111,7 +121,7 @@ def gemm(x, w, scales=None, group_size=None, pre_scale=False, **_):
     mode = 0 if scales is None else 1 if group_size is None else 2
     bucket = tr.next_power_of_2(m)
     args = (x, w, x if scales is None else scales, result, m, bucket, n, k,
-            *x.stride(), *w.stride(), group_size or 0, mode, pre_scale)
+            *x.stride(), *w.stride(), group_size or 0, mode, pre_scale, _gpu_id(x.device))
     key = (x.device, x.dtype, None if scales is None else scales.dtype,
            bucket, n, k, *x.stride(), *w.stride(), group_size, pre_scale)
     cfg = _best.get(key)
