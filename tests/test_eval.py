@@ -2,7 +2,7 @@ import unittest
 
 import torch
 
-from benchmark import window_nll
+from benchmarks.ppl import window_nll
 
 
 class EvaluationTest(unittest.TestCase):

@@ -35,16 +35,16 @@ class KernelsV2Test(unittest.TestCase):
 
     def test_check_command_runs_selected_kernel(self):
         import benchmark
-        from int4_inference import kernels, kernels_v2
+        from int4_inference import gemm_v1, gemm_v2
 
-        for name, module in (("v1", kernels), ("v2", kernels_v2)):
+        for name, module in (("v1", gemm_v1), ("v2", gemm_v2)):
             with patch.object(module, "gemm", wraps=module.gemm) as spy:
                 with patch.object(sys, "argv", ["benchmark.py", "check", "--kernel", name]):
                     benchmark.main()
                 self.assertEqual(spy.call_count, 1)
 
     def test_layouts_are_tuned_separately(self):
-        from int4_inference import kernels_v2
+        from int4_inference import gemm_v2 as kernels_v2
 
         w = torch.randn(48, 192, device="cuda", dtype=torch.bfloat16)
         q, s = quantize(w, 64)

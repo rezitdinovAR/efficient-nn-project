@@ -4,7 +4,10 @@ from .quant import check_packed
 
 
 def matmul(x, packed, scales, group_size=None, *, pre_scale=False, tune=False, kernel="v1"):
-    """Fused CUDA W4A16 with FP32 accumulation and output in the activation dtype."""
+    """Y = X @ dequant(packed)^T одним ядром: FP32-накопление, выход в dtype активаций.
+
+    kernel="v1" — исходные ядра (gemm_v1.py), "v2" — с автоподбором тайлов (gemm_v2.py).
+    """
     if x.ndim != 2 or x.dtype not in (torch.bfloat16, torch.float16):
         raise ValueError("Expected FP16 or BF16 activations [M, K]")
     check_packed(packed, scales, x.shape[1], group_size)
@@ -13,9 +16,9 @@ def matmul(x, packed, scales, group_size=None, *, pre_scale=False, tune=False, k
     if pre_scale and group_size is None:
         raise ValueError("Pre-scale requires group-wise quantization")
     if kernel == "v1":
-        from .kernels import gemm
+        from .gemm_v1 import gemm
     elif kernel == "v2":
-        from .kernels_v2 import gemm
+        from .gemm_v2 import gemm
     else:
         raise ValueError("kernel must be v1 or v2")
 

@@ -1,6 +1,6 @@
 {
-  "timestamp": "2026-12-02T14:17:16.997662+00:00",
-  "git_commit": "2d2f1eed9afc3b21c33cde63a05972864c870704",
+  "timestamp": "2026-12-03T09:32:11.459051+00:00",
+  "git_commit": "6daf3159558ca6219cef7f3cca5e4f3756ac29d1",
   "git_dirty": true,
   "gpu_name": "NVIDIA GeForce RTX 4060",
   "gpu_compute_capability": [
@@ -46,7 +46,7 @@
       512,
       2048
     ],
-    "output": ".cache\\rtx4060-v2c\\matmul",
+    "output": ".cache\\rtx4060-v2d\\matmul",
     "seq_len": 2048,
     "max_windows": null,
     "repeats": 2,

@@ -43,7 +43,7 @@ def quantize(weight, group_size=None, *, scale_dtype=torch.float32):
     width = group_width(weight.shape[1], group_size)
     if not weight.is_cuda or torch.version.cuda is None:
         raise ValueError("Triton quantization requires NVIDIA CUDA")
-    from .kernels import pack
+    from .quant_kernel import pack
 
     with torch.cuda.device(weight.device):
         return pack(weight, width, scale_dtype)
