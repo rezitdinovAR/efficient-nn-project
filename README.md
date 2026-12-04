@@ -71,14 +71,3 @@ results/          h100/{v1,v2}, rtx4060/{v1,v2}
 docs/             отчёт и графики
 presentation/     слайды защиты
 ```
-
-## Сборка и публикация образа
-
-```bash
-export INT4_IMAGE=<логин>/w4a16-llama-triton
-docker login
-GIT_COMMIT=$(git rev-parse HEAD) GIT_DIRTY=false docker compose build
-docker push $INT4_IMAGE:latest
-```
-
-После первой публикации замените `dockerhub-user` в [docker-compose.yml](docker-compose.yml) на логин, чтобы `docker compose pull` работал без переменных.
