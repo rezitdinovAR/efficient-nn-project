@@ -69,14 +69,9 @@ def bench_model(args, dtype, environment):
     result = dict(model=MODEL, dataset_revision=dataset_commit, dataset_fingerprint=fingerprint,
                   input_ids_sha256=checksum, sequence_length=args.seq_len, stride=args.seq_len,
                   windows=len(windows), smoke=args.max_windows is not None, variants={})
-    choices = [("baseline", None, torch.float32)]
-    scale_dtype = torch.float16 if args.scale_dtype == "fp16" else torch.float32
-    choices += [(f"w4_{g or 'channel'}", g, scale_dtype) for g in args.group_sizes]
-    if args.compare_scales:
-        other = torch.float16 if scale_dtype == torch.float32 else torch.float32
-        choices.append((f"w4_{args.group_size or 'channel'}_{str(other).split('.')[-1]}", args.group_size, other))
+    choices = [("baseline", None)] + [(f"w4_{g or 'channel'}", g) for g in args.group_sizes]
     inference = []
-    for name, group, sd in choices:
+    for name, group in choices:
         print(f"Evaluating {name}", flush=True)
         model = load_model(args.revision, dtype)
         result["model_revision"] = model.config._commit_hash or args.revision
@@ -87,12 +82,12 @@ def bench_model(args, dtype, environment):
         count = 0
         if name != "baseline":
             tied = model.lm_head.weight.data_ptr()
-            count = quantize_model(model, group, scale_dtype=sd, kernel=args.kernel, pre_scale=args.pre_scale)
+            count = quantize_model(model, group)
             if count != 112 or len(model.model.layers) != 16:
                 raise RuntimeError(f"Unexpected Llama structure: {count} projections")
             if tied != model.lm_head.weight.data_ptr() or tied != model.model.embed_tokens.weight.data_ptr():
                 raise RuntimeError("Tied embedding storage changed")
-        result["variants"][name] = entry = dict(group_size=group, scale_dtype=str(sd),
+        result["variants"][name] = entry = dict(group_size=group,
                                                replaced_linears=count, **memory(model))
         if args.experiment in ("model", "all"):
             inference.extend(bench_inference(model, windows[0], args, name))

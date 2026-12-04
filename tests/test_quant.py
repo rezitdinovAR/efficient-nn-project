@@ -34,10 +34,9 @@ class QuantizationTest(unittest.TestCase):
                 w[2].zero_()
                 w[2, :3] = torch.tensor([7, -.5, 1.5], dtype=dtype)
                 for g in GROUP_SIZES:
-                    for sd in (torch.float16, torch.float32):
-                        expected = quantize_reference(w, g, scale_dtype=sd)
-                        actual = quantize(w.T.contiguous().cuda().T, g, scale_dtype=sd)
-                        for a, b in zip(actual, expected):
-                            torch.testing.assert_close(a.cpu(), b, rtol=0, atol=0)
-                        if not k % 2:
-                            self.assertEqual(actual[0].nbytes * 4, w.nbytes)
+                    expected = quantize_reference(w, g)
+                    actual = quantize(w.T.contiguous().cuda().T, g)
+                    for a, b in zip(actual, expected):
+                        torch.testing.assert_close(a.cpu(), b, rtol=0, atol=0)
+                    if not k % 2:
+                        self.assertEqual(actual[0].nbytes * 4, w.nbytes)

@@ -74,6 +74,6 @@ def environment(args):
                        transformers_version=version("transformers"), datasets_version=version("datasets"),
                        model_id=MODEL, model_revision=args.revision, dataset_revision=args.dataset_revision,
                        input_ids_sha256=None, seed=0, dtype=args.dtype, group_size=args.group_size,
-                       scale_dtype=args.scale_dtype, attention_backend="sdpa",
+                       scale_dtype="fp32", attention_backend="sdpa",
                        benchmark_arguments={**vars(args), "output": str(args.output)})
     return environment

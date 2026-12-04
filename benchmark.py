@@ -33,10 +33,6 @@ def main():
     parser.add_argument("experiment", choices=("check", "quant", "matmul", "model", "ppl", "all"),
                         help="what to measure")
     parser.add_argument("--dtype", choices=("bf16", "fp16"), default="bf16")
-    parser.add_argument("--scale-dtype", choices=("fp32", "fp16"), default="fp32")
-    parser.add_argument("--kernel", choices=("v1", "v2"), default="v1", help="GEMM kernel generation")
-    parser.add_argument("--pre-scale", action="store_true", help="scale weights before the dot in the model")
-    parser.add_argument("--compare-scales", action="store_true", help="also run the other scale dtype")
     parser.add_argument("--group-size", type=group_arg, default=64, help="weights per scale, or channel")
     parser.add_argument("--group-sizes", type=group_arg, nargs="+", help="quantized model variants for model/ppl")
     parser.add_argument("--tokens", type=int, nargs="+", default=[1, 16, 32, 64, 128, 512, 2048],
@@ -66,19 +62,14 @@ def main():
     torch.backends.cuda.matmul.allow_tf32 = False
     if args.experiment == "check":
         test = torch.tensor([[-3, -2, 0, 3, 1]], dtype=dtype, device="cuda")
-        scale_dtype = torch.float16 if args.scale_dtype == "fp16" else torch.float32
-        packed, scales = quantize(test, args.group_size, scale_dtype=scale_dtype)
-        reference = quantize_reference(test, args.group_size, scale_dtype=scale_dtype)
+        packed, scales = quantize(test, args.group_size)
+        reference = quantize_reference(test, args.group_size)
         for actual, expected in zip((packed, scales), reference):
             torch.testing.assert_close(actual, expected)
         dense = dequantize(*reference, test.shape[1], args.group_size)
-        if args.pre_scale:
-            dense = dense.to(dtype).float()
         expected = (test.float() @ dense.T).to(dtype)
-        actual = matmul(test, packed, scales, args.group_size, kernel=args.kernel,
-                        pre_scale=args.pre_scale)
-        torch.testing.assert_close(actual, expected)
-        print(f"Quantization and GEMM {args.kernel} passed on {torch.cuda.get_device_name()}")
+        torch.testing.assert_close(matmul(test, packed, scales, args.group_size), expected)
+        print(f"Quantization and GEMM passed on {torch.cuda.get_device_name()}")
         return
     args.output.mkdir(parents=True, exist_ok=False)
     environment = make_environment(args)

@@ -25,8 +25,11 @@ shapes = list(dict.fromkeys((row["n"], row["k"]) for row in rows))
 fig, axes = plt.subplots(2, len(shapes), figsize=(14, 6), squeeze=False, layout="constrained")
 for i, (n, k) in enumerate(shapes):
     axes[0, i].set_title(f"N={n}, K={k}")
-    for backend in ("torch_16", "triton_16", "w4_default", "w4_tuned", "w4_v2"):
+    # "w4" — текущее ядро; остальные имена встречаются в сохранённых прогонах.
+    for backend in ("torch_16", "dequant_cached", "w4", "w4_default", "w4_v2"):
         points = [r for r in rows if (r["n"], r["k"], r["backend"]) == (n, k, backend)]
+        if not points:
+            continue
         for ax, key in zip(axes[:, i], ("latency_ms", "speedup_vs_torch_16")):
             ax.plot([int(p["m"]) for p in points], [float(p[key]) for p in points], ".-", label=backend)
             ax.set_xscale("log", base=2)

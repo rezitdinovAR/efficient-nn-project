@@ -290,7 +290,7 @@ with PdfPages(ROOT / "presentation/slides.pdf") as pdf:
         "Приложение: воспроизведение",
         "docker compose pull — готовый образ с ядрами и зависимостями\n"
         "docker compose run --rm int4 python -m unittest discover -s tests   (16 тестов)\n"
-        "docker compose run --rm int4 python benchmark.py all --kernel v2 --compare-scales\n\n"
+        "docker compose run --rm int4 python benchmark.py all\n\n"
         "CSV: GEMM, квантизация, prefill/decode. JSON: PPL, память, окружение.\n"
         "В environment.json — коммит, GPU, версии пакетов, ревизии модели и датасета.\n"
         "Слайды: python presentation/make_slides.py (только чтение results/)."))

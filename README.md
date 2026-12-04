@@ -11,7 +11,7 @@ git clone git@github.com:rezitdinovAR/efficient-nn-project.git && cd efficient-n
 mkdir -p results .cache/docker
 docker compose pull
 docker compose run --rm int4 python -m unittest discover -s tests
-docker compose run --rm int4 python benchmark.py all --kernel v2 --compare-scales --output results/my-run
+docker compose run --rm int4 python benchmark.py all --output results/my-run
 ```
 
 | Команда | Что измеряет |
@@ -23,7 +23,7 @@ docker compose run --rm int4 python benchmark.py all --kernel v2 --compare-scale
 | `benchmark.py ppl` | Перплексия на WikiText-2 (141 окно по 2048 токенов) |
 | `benchmark.py all` | Всё сразу |
 
-Основные флаги: `--kernel v1|v2`, `--group-size channel|32|64|128|256`, `--output` (каждый раз новый каталог). Для быстрой проверки добавьте `--max-windows 2 --decode-tokens 4 --repeats 1`. Модель и датасет скачиваются при первом запуске в `.cache/docker`.
+Основные флаги: `--group-size channel|32|64|128|256`, `--output` (каждый раз новый каталог). Для быстрой проверки добавьте `--max-windows 2 --decode-tokens 4 --repeats 1`. Модель и датасет скачиваются при первом запуске в `.cache/docker`.
 
 ## Результаты
 
@@ -52,13 +52,15 @@ docker compose run --rm int4 python benchmark.py all --kernel v2 --compare-scale
 
 ## Как устроено
 
-- **Квантизация** — [quant_kernel.py](int4_inference/quant_kernel.py): одна Triton-программа на группу весов строки, два кода `q + 8` в одном `uint8`.
-- **Умножение** — [gemm_v1.py](int4_inference/gemm_v1.py), [gemm_v2.py](int4_inference/gemm_v2.py): байты весов распаковываются в регистрах, `tl.dot` в BF16 с накоплением FP32, шкала группы умножает частичную сумму. Для одного токена — отдельный GEMV.
-- **v1 и v2** считают одинаково, но v2 сам подбирает размер тайла из 13 вариантов, а v1 всегда берёт один из двух фиксированных.
+Все Triton-ядра — в [kernels.py](int4_inference/kernels.py):
+
+- **Квантизация**: одна Triton-программа на группу весов строки, два кода `q + 8` в одном `uint8`, шкала FP32 на группу.
+- **Умножение**: байты весов распаковываются в регистрах, `tl.dot` в BF16 с накоплением FP32, шкала группы умножает частичную сумму. Размер тайла подбирается автоматически; для одного токена — отдельный GEMV.
+- **v1 и v2** в таблицах — два поколения ядра с одинаковой арифметикой. В коде осталось v2; v1 отличалась фиксированными тайлами и лежит в истории git.
 - **Слой** — [linear.py](int4_inference/linear.py): `Linear4bit` хранит только `uint8`-веса и шкалы; `quantize_model` заменяет q/k/v/o/gate/up/down во всех 16 блоках.
 
 ```
-int4_inference/   квантизация, ядра v1/v2, Linear4bit
+int4_inference/   kernels.py (Triton), quant.py, matmul.py, linear.py
 benchmarks/       замеры: gemm.py, model.py, ppl.py, common.py
 benchmark.py      CLI для всех замеров
 tests/            проверки формата, ядер, слоя и генерации
