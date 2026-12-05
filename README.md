@@ -78,7 +78,7 @@ int4_inference/   kernels.py (Triton), quant.py, matmul.py, linear.py
 benchmarks/       замеры: gemm.py, model.py, ppl.py, generate.py, common.py
 benchmark.py      CLI для всех замеров
 tests/            проверки формата, ядер, слоя и генерации
-results/          h100/{v1,v2}, rtx4060/{v1,v2}
+results/          h100/{v1,v2,v3,v3-matmul,generate}, rtx4060/{v1,v2}
 docs/             отчёт и графики
 presentation/     слайды защиты
 ```

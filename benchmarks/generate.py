@@ -44,7 +44,7 @@ def bench_generation(args, dtype):
         outputs[name] = []
         for ids in inputs:
             ids = ids.to("cuda")
-            generated = model.generate(ids, attention_mask=torch.ones_like(ids), do_sample=False,
+            generated = model.generate(ids, attention_mask=torch.ones_like(ids), do_sample=False, temperature=None, top_p=None,
                                        max_new_tokens=args.generate_tokens,
                                        pad_token_id=tokenizer.eos_token_id)[0, ids.shape[1]:].tolist()
             outputs[name].append(dict(tokens=generated,
