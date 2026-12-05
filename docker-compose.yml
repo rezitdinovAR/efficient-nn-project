@@ -3,7 +3,7 @@
 # docker compose build                — собрать образ из исходников вместо скачивания
 services:
   int4:
-    image: ${INT4_IMAGE:-dockerhub-user/w4a16-llama-triton:latest}
+    image: ${INT4_IMAGE:-trifonovsa/w4a16-llama-triton:v0.1.0}
     build:
       context: .
       args:
