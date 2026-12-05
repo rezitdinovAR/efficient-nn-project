@@ -6,10 +6,11 @@ from int4_inference import dequantize, matmul, quantize, quantize_reference
 from .common import LLAMA_SHAPES, measure, write_csv
 
 
-def errors(actual, expected):
+def errors(actual, expected, prefix=""):
+    """Относительная L2-ошибка ||Y - Y_ref|| / ||Y_ref|| и максимум модуля ошибки (для отладки)."""
     difference = actual.float() - expected
-    return dict(relative_l2_error=(difference.norm() / expected.norm().clamp_min(1e-30)).item(),
-                max_absolute_error=difference.abs().max().item())
+    return {f"{prefix}relative_l2_error": (difference.norm() / expected.norm().clamp_min(1e-30)).item(),
+            f"{prefix}max_absolute_error": difference.abs().max().item()}
 
 
 def storage(weight, packed, scales):
@@ -37,9 +38,10 @@ def bench_matrices(args, dtype):
         dense = restored.to(dtype)
         for m in args.tokens:
             x = torch.randn(m, k, device="cuda", dtype=dtype)
+            original = x.float() @ w.float().T
             methods = [
                 # X16 @ W16^T (cuBLAS) — эталон скорости.
-                ("torch_16", lambda: torch.nn.functional.linear(x, w), x.float() @ w.float().T),
+                ("torch_16", lambda: torch.nn.functional.linear(x, w), original),
                 # Деквантизованные веса держатся в памяти: та же точность, без экономии памяти.
                 ("dequant_cached", lambda: torch.nn.functional.linear(x, dense), x.float() @ dense.float().T),
                 # X16 @ W4^T нашим ядром.
@@ -47,7 +49,9 @@ def bench_matrices(args, dtype):
             ]
             baseline_ms = None
             for backend, fn, reference in methods:
-                err = errors(fn(), reference)
+                y = fn()
+                # Ошибка арифметики (к своему эталону) и полная ошибка к X @ W исходных BF16-весов.
+                err = {**errors(y, reference), **errors(y, original, "vs_bf16_weights_")}
                 if not err["relative_l2_error"] <= .004:
                     raise RuntimeError(f"{backend} {(m, n, k)} exceeds error tolerance: {err}")
                 ms, p20, p80 = measure(fn)

@@ -3,6 +3,7 @@
     python benchmark.py check            # быстрая проверка ядра на GPU
     python benchmark.py quant|matmul     # квантизация и GEMM на формах Llama
     python benchmark.py model|ppl        # скорость модели / перплексия WikiText-2
+    python benchmark.py generate         # ответы BF16 и INT4 на промпты для ручной оценки
     python benchmark.py all              # всё сразу
 
 Код замеров лежит в benchmarks/. Каждый запуск пишет в новый каталог --output.
@@ -15,6 +16,7 @@ import torch
 from benchmarks.common import DATASET_REVISION, MODEL_REVISION, write_json
 from benchmarks.common import environment as make_environment
 from benchmarks.gemm import bench_matrices
+from benchmarks.generate import bench_generation
 from benchmarks.model import bench_model
 from int4_inference import dequantize, matmul, quantize, quantize_reference
 from int4_inference.quant import GROUP_SIZES
@@ -30,7 +32,7 @@ def group_arg(value):
 @torch.inference_mode()
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("experiment", choices=("check", "quant", "matmul", "model", "ppl", "all"),
+    parser.add_argument("experiment", choices=("check", "quant", "matmul", "model", "ppl", "generate", "all"),
                         help="what to measure")
     parser.add_argument("--dtype", choices=("bf16", "fp16"), default="bf16")
     parser.add_argument("--group-size", type=group_arg, default=64, help="weights per scale, or channel")
@@ -42,10 +44,11 @@ def main():
     parser.add_argument("--max-windows", type=int, help="limit WikiText-2 windows (quick run)")
     parser.add_argument("--repeats", type=int, default=5, help="timed generation repeats")
     parser.add_argument("--decode-tokens", type=int, default=128)
+    parser.add_argument("--generate-tokens", type=int, default=128, help="new tokens per prompt for generate")
     parser.add_argument("--revision", default=MODEL_REVISION)
     parser.add_argument("--dataset-revision", default=DATASET_REVISION)
     args = parser.parse_args()
-    if args.seq_len < 2 or args.decode_tokens < 2 or min(args.tokens) < 1 or args.repeats < 1:
+    if args.seq_len < 2 or args.decode_tokens < 2 or args.generate_tokens < 1 or min(args.tokens) < 1 or args.repeats < 1:
         parser.error("Invalid sequence lengths, token counts, or repetitions")
     if args.max_windows is not None and args.max_windows < 1:
         parser.error("max-windows must be positive")
@@ -78,6 +81,8 @@ def main():
         bench_matrices(args, dtype)
     if args.experiment in ("model", "ppl", "all"):
         bench_model(args, dtype, environment)
+    if args.experiment in ("generate", "all"):
+        bench_generation(args, dtype)
 
 
 if __name__ == "__main__":
