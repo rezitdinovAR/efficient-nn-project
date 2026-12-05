@@ -1,4 +1,4 @@
-# docker compose pull                 — скачать готовый образ с Docker Hub
+# docker compose pull                 — скачать готовый образ с Docker Hub (имя ниже или INT4_IMAGE из .env)
 # docker compose run --rm int4 <cmd>  — запустить команду в контейнере
 # docker compose build                — собрать образ из исходников вместо скачивания
 services:

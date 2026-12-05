@@ -16,15 +16,35 @@
 
 Нужны Linux, NVIDIA GPU поколения Ampere или новее, Docker и [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html).
 
+Готовый образ лежит на Docker Hub: `trifonovsa/w4a16-llama-triton:v0.1.0`. Это имя уже прописано в `docker-compose.yml`, поэтому достаточно скачать образ и запустить замеры:
+
 ```bash
 git clone git@github.com:rezitdinovAR/efficient-nn-project.git && cd efficient-nn-project
 mkdir -p results .cache/docker
-GIT_COMMIT=$(git rev-parse HEAD) GIT_DIRTY=false docker compose build
+docker compose pull
 docker compose run --rm int4 python -m unittest discover -s tests
 docker compose run --rm int4 python benchmark.py all --output results/my-run
 ```
 
-`GIT_COMMIT` записывается в `environment.json` каждого прогона, чтобы результаты можно было связать с кодом. Модель и датасет скачиваются при первом запуске в `.cache/docker`.
+Модель и датасет скачиваются при первом запуске в `.cache/docker`. Если на сервере несколько GPU, номер карты задаётся переменной `GPU_ID` (по умолчанию 0). Чтобы файлы в `results/` принадлежали вам, а не пользователю 1000, добавьте перед командой `HOST_UID=$(id -u) HOST_GID=$(id -g)`.
+
+Если вы меняли код, соберите образ сами вместо `pull`:
+
+```bash
+GIT_COMMIT=$(git rev-parse HEAD) GIT_DIRTY=false docker compose build
+```
+
+Хеш коммита попадает в `environment.json` каждого прогона, по нему результат можно связать с кодом.
+
+Чтобы опубликовать новую версию образа под своим аккаунтом, скопируйте `.env.example` в `.env` и впишите туда свой логин и тег, например `INT4_IMAGE=user/w4a16-llama-triton:v0.2.0`. Docker Compose читает `.env` сам, а в git файл не попадает. Затем:
+
+```bash
+docker login
+GIT_COMMIT=$(git rev-parse HEAD) GIT_DIRTY=false docker compose build
+docker compose push
+```
+
+Новый тег стоит прописать и в `docker-compose.yml`, иначе `docker compose pull` у остальных скачает старую версию.
 
 | Команда | Что измеряет |
 |---|---|
