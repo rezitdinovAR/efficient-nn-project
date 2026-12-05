@@ -1,0 +1,26 @@
+# docker compose pull                 — скачать готовый образ с Docker Hub (имя ниже или INT4_IMAGE из .env)
+# docker compose run --rm int4 <cmd>  — запустить команду в контейнере
+# docker compose build                — собрать образ из исходников вместо скачивания
+services:
+  int4:
+    image: ${INT4_IMAGE:-trifonovsa/w4a16-llama-triton:v0.1.0}
+    build:
+      context: .
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+        GIT_DIRTY: ${GIT_DIRTY:-unknown}
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      - HF_TOKEN
+      - HF_HUB_OFFLINE
+      - HF_DATASETS_OFFLINE
+    volumes:
+      - ./results:/app/results
+      - ./.cache/docker:/cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GPU_ID:-0}"]
+              capabilities: [gpu]

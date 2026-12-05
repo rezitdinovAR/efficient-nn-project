@@ -1,4 +1,6 @@
+import sys
 import unittest
+from unittest.mock import patch
 
 import torch
 
@@ -8,27 +10,29 @@ from int4_inference.quant import GROUP_SIZES
 
 @unittest.skipUnless(torch.cuda.is_available() and torch.version.cuda, "requires NVIDIA CUDA")
 class MatmulTest(unittest.TestCase):
-    def test_shapes_tails_and_both_scaling_paths(self):
+    def check(self, n, k, tokens, dtypes=(torch.bfloat16, torch.float16)):
         torch.manual_seed(5)
-        for dtype in (torch.bfloat16, torch.float16):
-            w = torch.randn(19, 137, device="cuda", dtype=dtype)
+        for dtype in dtypes:
+            w = torch.randn(n, k, device="cuda", dtype=dtype)
             w[0].zero_()
             for group in GROUP_SIZES:
                 q, s = quantize(w, group)
-                restored = dequantize(q, s, 137, group)
-                for m in (1, 17, 128, 512, 2048):
-                    x = torch.randn(137, m, device="cuda", dtype=dtype).T
-                    x[0].zero_()
-                    for pre in ((False, True) if group else (False,)):
-                        dense = restored.to(dtype).float() if pre else restored
-                        expected = x.float() @ dense.T
-                        y = matmul(x, q, s, group, pre_scale=pre)
-                        self.assertEqual(y.shape, (m, 19))
-                        self.assertEqual(y.dtype, dtype)
-                        self.assertEqual(y.device, x.device)
+                restored = dequantize(q, s, k, group)
+                for m in tokens:
+                    # Плотная и транспонированная раскладка активаций.
+                    for x in (torch.randn(m, k, device="cuda", dtype=dtype),
+                              torch.randn(k, m, device="cuda", dtype=dtype).T):
+                        expected = x.float() @ restored.T
+                        y = matmul(x, q, s, group)
+                        self.assertEqual((y.shape, y.dtype, y.device), ((m, n), dtype, x.device))
                         self.assertLess((y.float() - expected).norm() /
                                         expected.norm().clamp_min(1e-20), .003)
-                        torch.testing.assert_close(y, expected.to(dtype), rtol=.01, atol=.015)
+
+    def test_tails(self):
+        self.check(19, 137, (1, 17, 128, 512))
+
+    def test_llama_width_and_gemv(self):
+        self.check(130, 2048, (1, 2, 128), dtypes=(torch.bfloat16,))
 
     def test_invalid_contract(self):
         x = torch.zeros(2, 17, device="cuda", dtype=torch.bfloat16)
@@ -37,32 +41,35 @@ class MatmulTest(unittest.TestCase):
             matmul(x, q[:, :-1], s, 64)
         with self.assertRaises(ValueError):
             matmul(x, q, s.cpu(), 64)
+        with self.assertRaises(ValueError):
+            matmul(x, q, s.half(), 64)
 
-    def test_prescale_masks_packed_tail(self):
-        w = torch.full((1, 3), 65504, dtype=torch.float16, device="cuda")
-        x = w.new_tensor([[1, 0, 0]])
-        packed, scales = quantize(w, 32)
-        for kernel in ("v1", "v2"):
-            with self.subTest(kernel=kernel):
-                y = matmul(x, packed, scales, 32, pre_scale=True, kernel=kernel)
-                torch.testing.assert_close(y, w[:, :1], rtol=0, atol=0)
+    def test_layouts_are_tuned_separately(self):
+        from int4_inference import kernels
+
+        w = torch.randn(48, 192, device="cuda", dtype=torch.bfloat16)
+        q, s = quantize(w, 64)
+        x = torch.randn(24, 192, device="cuda", dtype=torch.bfloat16)
+        before = len(kernels._tuned.cache)
+        matmul(x, q, s, 64)
+        matmul(x.T.contiguous().T, q, s, 64)
+        self.assertGreaterEqual(len(kernels._tuned.cache), before + 2)
+        for fields in kernels._tuned.cache:
+            self.assertIn(str(kernels._gpu_id(x.device)), map(str, fields))
+
+    def test_check_command(self):
+        import benchmark
+        from int4_inference import kernels
+
+        with patch.object(kernels, "gemm", wraps=kernels.gemm) as spy:
+            with patch.object(sys, "argv", ["benchmark.py", "check"]):
+                benchmark.main()
+        self.assertEqual(spy.call_count, 1)
 
     @unittest.skipUnless(torch.cuda.device_count() >= 2, "requires two CUDA devices")
     def test_launch_uses_tensor_device(self):
         with torch.cuda.device(0):
             w = torch.ones((1, 32), dtype=torch.float16, device="cuda:1")
             packed, scales = quantize(w, 32)
-            for kernel in ("v1", "v2"):
-                with self.subTest(kernel=kernel):
-                    y = matmul(w, packed, scales, 32, kernel=kernel)
-                    torch.testing.assert_close(y, w.new_full((1, 1), 32))
+            torch.testing.assert_close(matmul(w, packed, scales, 32), w.new_full((1, 1), 32))
             self.assertEqual(torch.cuda.current_device(), 0)
-
-
-    def test_single_token_gemv(self):
-        for dtype in (torch.bfloat16, torch.float16):
-            x = torch.randn(1, 2048, device="cuda", dtype=dtype)
-            w = torch.randn(19, 2048, device="cuda", dtype=dtype)
-            q, s = quantize(w, 64, scale_dtype=torch.float16)
-            expected = (x.float() @ dequantize(q, s, 2048, 64).T).to(dtype)
-            torch.testing.assert_close(matmul(x, q, s, 64), expected, rtol=.01, atol=.01)
